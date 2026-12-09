@@ -52,7 +52,11 @@ module.exports = async (req, res) => {
   }
 
   // 2. Work out the price on the server
-  const amount = Math.round((qty / item.per) * item.price * 100) / 100;
+  let amount = Math.round((qty / item.per) * item.price * 100) / 100;
+
+  // TEMPORARY TEST SWITCH: remove this line after the webhook test.
+  // It only works when you add TEST_AMOUNT in Vercel. Delete that variable when done.
+  if (process.env.TEST_AMOUNT) amount = Number(process.env.TEST_AMOUNT);
 
   // 3. Make our own order number
   const orderId = 'SB-' + Date.now().toString(36).toUpperCase() +
@@ -97,4 +101,4 @@ module.exports = async (req, res) => {
     return res.status(502).json({ message: 'We could not start your payment.' });
   }
 };
-      
+  
