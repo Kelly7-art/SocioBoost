@@ -1,41 +1,20 @@
 // api/create-order.js
 // Runs on Vercel (server). The browser never sees your API key.
 
+const { PRICES, MAX_QTY, expectedAmount } = require('./_prices');
+
 const NARDOPAY_URL = 'https://mczqwqsvumfsneoknlep.supabase.co/functions/v1/create-payment-link-api';
 const SITE = 'https://socioboost.vercel.app';
-const MAX_QTY = 10000;
-
-// Same prices as the order page. The server is the one that decides the price.
-// price = cedis for every "per" units, min = smallest order.
-const PRICES = {
-  tiktok: {
-    followers: { min: 500, price: 30, per: 500 },
-    likes: { min: 1000, price: 15, per: 1000 },
-    views: { min: 5000, price: 20, per: 5000 }
-  },
-  instagram: {
-    followers: { min: 500, price: 30, per: 500 },
-    likes: { min: 1000, price: 15, per: 1000 },
-    views: { min: 1000, price: 12, per: 1000 }
-  },
-  facebook: {
-    followers: { min: 500, price: 30, per: 500 },
-    views: { min: 1000, price: 12, per: 1000 }
-  },
-  telegram: {
-    subscribers: { min: 500, price: 40, per: 500 },
-    reactions: { min: 1000, price: 30, per: 1000 },
-    views: { min: 1000, price: 12, per: 1000 }
-  },
-  whatsapp: {
-    followers: { min: 100, price: 35, per: 100 },
-    reactions: { min: 500, price: 35, per: 500 }
-  }
-};
 
 module.exports = async (req, res) => {
   if (req.method !== 'POST') {
     return res.status(405).json({ message: 'Method not allowed.' });
+  }
+
+  // The webhook needs a secret word, so nobody can fake a "paid" message
+  if (!process.env.WEBHOOK_SECRET || !process.env.NARDOPAY_KEY) {
+    console.error('Missing NARDOPAY_KEY or WEBHOOK_SECRET in Vercel settings.');
+    return res.status(500).json({ message: 'The shop is not ready yet.' });
   }
 
   const { platform, service, link, quantity, email } = req.body || {};
@@ -52,10 +31,10 @@ module.exports = async (req, res) => {
   }
 
   // 2. Work out the price on the server
-  let amount = Math.round((qty / item.per) * item.price * 100) / 100;
+  let amount = expectedAmount(platform, service, qty);
 
-  // TEMPORARY TEST SWITCH: remove this line after the webhook test.
-  // It only works when you add TEST_AMOUNT in Vercel. Delete that variable when done.
+  // TEMPORARY TEST SWITCH: works only if TEST_AMOUNT is set in Vercel.
+  // Delete that variable (and this line) when your tests are done.
   if (process.env.TEST_AMOUNT) amount = Number(process.env.TEST_AMOUNT);
 
   // 3. Make our own order number
@@ -83,7 +62,7 @@ module.exports = async (req, res) => {
           link: String(link),
           email: String(email || '').slice(0, 200)
         },
-        webhook_url: SITE + '/api/webhook',
+        webhook_url: SITE + '/api/webhook?key=' + encodeURIComponent(process.env.WEBHOOK_SECRET),
         redirect_url: SITE + '/pay.html'
       })
     });
@@ -101,4 +80,4 @@ module.exports = async (req, res) => {
     return res.status(502).json({ message: 'We could not start your payment.' });
   }
 };
-  
+      
