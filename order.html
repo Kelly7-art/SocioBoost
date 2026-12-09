@@ -25,12 +25,12 @@
     <div class="container">
         <div class="form-container">
             <h2>📝 Place Your Order</h2>
-            
-            <form id="orderForm">
+
+            <form id="orderForm" novalidate>
                 <!-- Platform Selection -->
                 <div class="form-group">
-                    <label>Select Platform *</label>
-                    <select id="platform" required onchange="updateServiceType()">
+                    <label for="platform">Select Platform *</label>
+                    <select id="platform" required>
                         <option value="">-- Choose Platform --</option>
                         <option value="tiktok">TikTok</option>
                         <option value="instagram">Instagram</option>
@@ -42,23 +42,23 @@
 
                 <!-- Service Type Selection -->
                 <div class="form-group">
-                    <label>What would you like to boost? *</label>
-                    <select id="serviceType" required onchange="updateLinkLabel(); calculatePrice()">
+                    <label for="serviceType">What would you like to boost? *</label>
+                    <select id="serviceType" required>
                         <option value="">-- Select Service --</option>
                     </select>
                 </div>
 
                 <!-- Link Input (Dynamic Label) -->
                 <div class="form-group">
-                    <label id="linkLabel">Profile/Channel Link *</label>
+                    <label id="linkLabel" for="link">Profile/Channel Link *</label>
                     <input type="url" id="link" placeholder="https://..." required>
                     <small style="color: #666; display: block; margin-top: 5px;">Enter the full URL</small>
                 </div>
 
                 <!-- Quantity Input with Validation -->
                 <div class="form-group">
-                    <label>Quantity *</label>
-                    <input type="number" id="quantity" class="quantity-input" min="1" max="10000" step="1" required oninput="validateQuantity(); calculatePrice()">
+                    <label for="quantity">Quantity *</label>
+                    <input type="number" id="quantity" class="quantity-input" min="1" max="10000" step="1" required>
                     <div style="display: flex; justify-content: space-between; margin-top: 5px;">
                         <span id="minQuantity" style="color: #666; font-size: 13px;">Min: </span>
                         <span id="maxQuantity" style="color: #666; font-size: 13px;">Max: 10,000</span>
@@ -66,15 +66,10 @@
                     <div id="quantityFeedback" class="invalid-feedback"></div>
                 </div>
 
-                <!-- Contact Information -->
+                <!-- Email -->
                 <div class="form-group">
-                    <label>Your Phone Number (MTN) *</label>
-                    <input type="tel" id="phone" placeholder="e.g., 0552183826" required>
-                </div>
-
-                <div class="form-group">
-                    <label>Your Email Address</label>
-                    <input type="email" id="email" placeholder="Enter your email (optional)">
+                    <label for="email">Your Email Address</label>
+                    <input type="email" id="email" placeholder="Enter your email (optional, for your receipt)">
                 </div>
 
                 <!-- Price Display -->
@@ -84,20 +79,31 @@
                     <div class="note" id="priceNote">Select options to see price</div>
                 </div>
 
-                <!-- Submit Button -->
-                <button type="submit" class="btn btn-large" style="width: 100%;" id="submitBtn">Proceed to Payment →</button>
+                <!-- Error message -->
+                <div class="error-box" id="errorBox" role="alert"></div>
+
+                <!-- Pay Button -->
+                <button type="submit" class="btn btn-large btn-pay" style="width: 100%;" id="payBtn" disabled>
+                    <i class="fas fa-lock"></i> Pay Now
+                </button>
+                <p class="secure-note">You will pay with MTN MoMo or card on a secure Nardopay page.</p>
             </form>
         </div>
     </div>
 
     <!-- Floating WhatsApp Customer Service Button -->
-    <a href="https://wa.me/233552183826?text=Hello%20Socioboost%2C%20I%20need%20help%20with%20my%20order" 
+    <a href="https://wa.me/233552183826?text=Hello%20Socioboost%2C%20I%20need%20help%20with%20my%20order"
        class="whatsapp-float-cs" target="_blank">
         <i class="fab fa-whatsapp"></i>
     </a>
 
     <script>
-        // Pricing Configuration
+        // ====== SETTINGS ======
+        // The Vercel function that creates the Nardopay payment link (next step).
+        const CREATE_ORDER_URL = '/api/create-order';
+
+        // Pricing: basePrice cedis for every baseQty units.
+        // IMPORTANT: your server must keep the same list and work out the price again.
         const pricing = {
             tiktok: {
                 followers: { min: 500, max: 10000, basePrice: 30, baseQty: 500 },
@@ -124,7 +130,6 @@
             }
         };
 
-        // Service options for each platform
         const serviceOptions = {
             tiktok: [
                 { value: 'followers', text: 'Followers' },
@@ -151,14 +156,46 @@
             ]
         };
 
+        const platformNames = {
+            tiktok: 'TikTok', instagram: 'Instagram', facebook: 'Facebook',
+            telegram: 'Telegram', whatsapp: 'WhatsApp'
+        };
+        const serviceNames = {
+            followers: 'Followers', likes: 'Likes', views: 'Views',
+            subscribers: 'Subscribers', reactions: 'Reactions'
+        };
+        // ======================
+
+        const $ = (id) => document.getElementById(id);
+
+        function showError(msg) {
+            const box = $('errorBox');
+            box.textContent = msg;
+            box.classList.toggle('show', Boolean(msg));
+        }
+
+        function currentLimits() {
+            const p = $('platform').value, s = $('serviceType').value;
+            return (p && s && pricing[p] && pricing[p][s]) || null;
+        }
+
+        function priceFor(limits, quantity) {
+            return Math.round((quantity / limits.baseQty) * limits.basePrice * 100) / 100;
+        }
+
+        function quantityIsValid() {
+            const limits = currentLimits();
+            const q = parseInt($('quantity').value, 10);
+            return Boolean(limits) && q >= limits.min && q <= limits.max;
+        }
+
         // Update link label
         function updateLinkLabel() {
-            const platform = document.getElementById('platform').value;
-            const service = document.getElementById('serviceType').value;
-            const linkLabel = document.getElementById('linkLabel');
-            
+            const platform = $('platform').value;
+            const service = $('serviceType').value;
+            const linkLabel = $('linkLabel');
             if (!platform || !service) return;
-            
+
             if (service === 'followers' || service === 'subscribers') {
                 linkLabel.textContent = platform === 'whatsapp' ? 'WhatsApp Channel/Group Link *' : 'Profile/Channel Link *';
             } else {
@@ -166,60 +203,52 @@
             }
         }
 
-        // Update service type dropdown
+        // Update service dropdown
         function updateServiceType() {
-            const platform = document.getElementById('platform').value;
-            const serviceSelect = document.getElementById('serviceType');
-            
+            const platform = $('platform').value;
+            const serviceSelect = $('serviceType');
             serviceSelect.innerHTML = '<option value="">-- Select Service --</option>';
-            
+
             if (platform && serviceOptions[platform]) {
-                serviceOptions[platform].forEach(service => {
+                serviceOptions[platform].forEach((service) => {
                     const option = document.createElement('option');
                     option.value = service.value;
                     option.textContent = service.text;
                     serviceSelect.appendChild(option);
                 });
             }
-            
             updateQuantityLimits();
         }
 
         // Update quantity limits
         function updateQuantityLimits() {
-            const platform = document.getElementById('platform').value;
-            const service = document.getElementById('serviceType').value;
-            const quantityInput = document.getElementById('quantity');
-            const minSpan = document.getElementById('minQuantity');
-            
-            if (platform && service && pricing[platform] && pricing[platform][service]) {
-                const limits = pricing[platform][service];
+            const limits = currentLimits();
+            const quantityInput = $('quantity');
+            if (limits) {
                 quantityInput.min = limits.min;
                 quantityInput.max = limits.max;
                 quantityInput.value = limits.min;
-                minSpan.textContent = `Min: ${limits.min.toLocaleString()}`;
+                $('minQuantity').textContent = `Min: ${limits.min.toLocaleString()}`;
+            } else {
+                quantityInput.value = '';
+                $('minQuantity').textContent = 'Min: ';
             }
-            
+            showError('');
             validateQuantity();
             calculatePrice();
         }
 
         // Validate quantity
         function validateQuantity() {
-            const platform = document.getElementById('platform').value;
-            const service = document.getElementById('serviceType').value;
-            const quantityInput = document.getElementById('quantity');
-            const feedback = document.getElementById('quantityFeedback');
-            const quantity = parseInt(quantityInput.value);
-            
-            if (!platform || !service) return;
-            
-            const limits = pricing[platform][service];
-            if (!limits) return;
-            
+            const limits = currentLimits();
+            const quantityInput = $('quantity');
+            const feedback = $('quantityFeedback');
+            const quantity = parseInt(quantityInput.value, 10);
+
             quantityInput.classList.remove('valid', 'invalid');
             feedback.style.display = 'none';
-            
+            if (!limits || isNaN(quantity)) return;
+
             if (quantity < limits.min) {
                 quantityInput.classList.add('invalid');
                 feedback.textContent = `❌ Invalid quantity! Minimum order is ${limits.min.toLocaleString()}`;
@@ -233,129 +262,76 @@
             }
         }
 
-        // Calculate price
+        // Calculate price and switch the Pay button on or off
         function calculatePrice() {
-            const platform = document.getElementById('platform').value;
-            const service = document.getElementById('serviceType').value;
-            const quantity = parseInt(document.getElementById('quantity').value) || 0;
-            const totalAmount = document.getElementById('totalAmount');
-            const priceNote = document.getElementById('priceNote');
-            
-            if (!platform || !service || !quantity) {
+            const limits = currentLimits();
+            const quantity = parseInt($('quantity').value, 10) || 0;
+            const totalAmount = $('totalAmount');
+            const priceNote = $('priceNote');
+
+            if (limits && quantityIsValid()) {
+                totalAmount.textContent = `¢${priceFor(limits, quantity).toFixed(2)}`;
+                priceNote.textContent = `${quantity.toLocaleString()} × ${limits.basePrice}/${limits.baseQty.toLocaleString()}`;
+            } else {
                 totalAmount.textContent = '¢0';
                 priceNote.textContent = 'Select options to see price';
-                return;
             }
-            
-            const limits = pricing[platform][service];
-            if (!limits) return;
-            
-            // Only calculate if quantity is within limits
-            if (quantity >= limits.min && quantity <= limits.max) {
-                const units = quantity / limits.baseQty;
-                const price = units * limits.basePrice;
-                totalAmount.textContent = `¢${price.toFixed(2)}`;
-                priceNote.textContent = `${quantity.toLocaleString()} × ${limits.basePrice}/${limits.baseQty.toLocaleString()}`;
-            }
+            $('payBtn').disabled = !quantityIsValid();
         }
 
-        // Handle form submission
-        document.getElementById('orderForm').addEventListener('submit', async function(e) {
+        $('platform').addEventListener('change', updateServiceType);
+        $('serviceType').addEventListener('change', () => { updateLinkLabel(); updateQuantityLimits(); });
+        $('quantity').addEventListener('input', () => { showError(''); validateQuantity(); calculatePrice(); });
+
+        // Pay button: ask the server for a payment link, then send the customer there
+        $('orderForm').addEventListener('submit', async function (e) {
             e.preventDefault();
-            
-            const platform = document.getElementById('platform').value;
-            const service = document.getElementById('serviceType').value;
-            const link = document.getElementById('link').value;
-            const quantity = parseInt(document.getElementById('quantity').value);
-            const phone = document.getElementById('phone').value;
-            const email = document.getElementById('email').value || 'Not provided';
-            const amount = document.getElementById('totalAmount').textContent;
-            
-            // Final validation
-            const limits = pricing[platform][service];
-            if (quantity < limits.min || quantity > limits.max) {
-                alert(`Please enter a valid quantity between ${limits.min} and ${limits.max}`);
-                return;
-            }
-            
-            // Platform names
-            const platformNames = {
-                tiktok: 'TikTok',
-                instagram: 'Instagram',
-                facebook: 'Facebook',
-                telegram: 'Telegram',
-                whatsapp: 'WhatsApp'
-            };
-            
-            // Service names
-            const serviceNames = {
-                followers: 'Followers',
-                likes: 'Likes',
-                views: 'Views',
-                subscribers: 'Subscribers',
-                reactions: 'Reactions'
-            };
-            
-            // Telegram message
-            const message = `
-🔔 <b>🔥 NEW ORDER RECEIVED - SOCIOBOOST</b> 🔔
+            showError('');
 
-━━━━━━━━━━━━━━━━━━━━━
-📱 <b>Platform:</b> ${platformNames[platform]}
-🎯 <b>Service:</b> ${serviceNames[service]}
-📊 <b>Quantity:</b> ${quantity.toLocaleString()}
-💰 <b>Total Amount:</b> ${amount}
-━━━━━━━━━━━━━━━━━━━━━
-🔗 <b>Link:</b> ${link}
-📞 <b>Phone:</b> ${phone}
-📧 <b>Email:</b> ${email}
-━━━━━━━━━━━━━━━━━━━━━
-🕐 <b>Time:</b> ${new Date().toLocaleString()}
-<code>⏳ Waiting for payment confirmation...</code>
-            `;
+            const platform = $('platform').value;
+            const service = $('serviceType').value;
+            const link = $('link').value.trim();
+            const quantity = parseInt($('quantity').value, 10);
+            const email = $('email').value.trim();
+            const limits = currentLimits();
 
-            // Telegram Bot Config
-            const botToken = '8200243949:AAEmhTB7eQtooSGOaSfTITiWpC38nveFS9U';
-            const chatId = '6353331252';
+            if (!limits) return showError('Please choose a platform and a service.');
+            if (!/^https?:\/\/\S+\.\S+/i.test(link)) return showError('Please enter the full link, starting with https://');
+            if (!quantityIsValid()) return showError(`Please enter a quantity between ${limits.min.toLocaleString()} and ${limits.max.toLocaleString()}.`);
+
+            const btn = $('payBtn');
+            btn.disabled = true;
+            btn.textContent = 'Please wait...';
 
             try {
-                await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+                const res = await fetch(CREATE_ORDER_URL, {
                     method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                    },
-                    body: JSON.stringify({
-                        chat_id: chatId,
-                        text: message,
-                        parse_mode: 'HTML'
-                    })
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ platform, service, link, quantity, email })
                 });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok || !data.url) throw new Error(data.message || 'We could not start your payment.');
 
-                const orderDetails = {
-                    platform: platformNames[platform],
-                    service: serviceNames[service],
-                    quantity: quantity.toLocaleString(),
-                    amount: amount,
-                    link: link,
-                    phone: phone,
-                    email: email,
-                    rawQuantity: quantity,
-                    rawAmount: amount.replace('¢', '')
-                };
-                
-                localStorage.setItem('socioboost_order', JSON.stringify(orderDetails));
-                window.location.href = 'pay.html';
-                
-            } catch (error) {
-                console.error('Error:', error);
-                alert('There was an error. Please contact support on WhatsApp.');
+                // Save a summary so pay.html can show it when the customer comes back
+                try {
+                    localStorage.setItem('socioboost_order', JSON.stringify({
+                        platform: platformNames[platform],
+                        service: serviceNames[service],
+                        quantity: quantity.toLocaleString(),
+                        amount: `¢${priceFor(limits, quantity).toFixed(2)}`
+                    }));
+                } catch (err) {}
+
+                window.location.href = data.url; // Nardopay payment page
+            } catch (err) {
+                showError(`${err.message} Please try again, or contact us on WhatsApp.`);
+                btn.disabled = false;
+                btn.innerHTML = '<i class="fas fa-lock"></i> Pay Now';
             }
         });
 
-        // Initialize
-        document.addEventListener('DOMContentLoaded', function() {
-            updateServiceType();
-        });
+        document.addEventListener('DOMContentLoaded', updateServiceType);
     </script>
 </body>
-</html>
+            </html>
+    
